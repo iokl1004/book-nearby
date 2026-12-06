@@ -7,6 +7,8 @@
 
 🔗 **사이트**: https://book-nearby.vercel.app
 
+📝 **날마다 무엇을 만들었는지**: [docs/release-notes.md](docs/release-notes.md)
+
 ![상세 화면: 소장 도서관 목록과 지도](docs/images/detail.png)
 
 <br>
