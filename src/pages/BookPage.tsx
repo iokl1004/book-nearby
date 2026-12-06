@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { checkedAgo, getBook, getLibraries, getRegionCounts, getRoundedPosition, REGIONS, type Book, type Coords } from '../api'
+import { checkedAgo, getBook, getLibraries, getRegionCounts, getRoundedPosition, REGIONS, searchBooks, type Book, type Coords } from '../api'
+import { groupEditions } from '../editions'
 import BookInfo from '../components/BookInfo'
 import KakaoMap, { type Place } from '../components/KakaoMap'
-import { regionCodeAt } from '../components/kakaoSdk'
+import { placeAt, regionCodeAt } from '../components/kakaoSdk'
 import Cover from '../components/Cover'
 import LibraryItem from '../components/LibraryItem'
 import { openStatus, todayYmd } from '../hours'
@@ -22,6 +23,24 @@ function savedRegion() {
   }
 }
 
+// 고른 위치(반올림 좌표)와 "지역 전체 보기"는 이번 방문 동안만 기억한다 (책마다 다시 묻지 않게, 위치는 오래 남기지 않게)
+const HERE_KEY = 'book-nearby:here'
+const BROWSE_KEY = 'book-nearby:browse-all'
+function sessionGet(key: string) {
+  try { return sessionStorage.getItem(key) } catch { return null }
+}
+function sessionSet(key: string, value: string) {
+  try { sessionStorage.setItem(key, value) } catch { /* 저장 못 해도 이번 화면은 동작 */ }
+}
+function savedHere(): Coords | null {
+  try {
+    const c = JSON.parse(sessionGet(HERE_KEY) ?? 'null')
+    return typeof c?.lat === 'number' && typeof c?.lng === 'number' ? { lat: c.lat, lng: c.lng } : null
+  } catch {
+    return null
+  }
+}
+
 export default function BookPage() {
   const { isbn = '' } = useParams()
   const navigate = useNavigate()
@@ -30,6 +49,7 @@ export default function BookPage() {
   // 정보나루 상세 정보로 분야와 글·그림 구분을 채운다 (검색은 카카오라 분야가 없고 저자를 역할별로 나누지 않음).
   // 주소로 바로 들어왔으면(공유 링크·새로고침) 상세 정보만으로 보여준다. 같은 책은 서버에서 하루 저장돼 다시 부르지 않는다.
   const fromSearch = (location.state as { book?: Book } | null)?.book
+  const editionsFromSearch = (location.state as { editions?: Book[] } | null)?.editions
   const detail = useQuery({ queryKey: ['book', isbn], queryFn: () => getBook(isbn), retry: false, staleTime: 24 * 60 * 60 * 1000 })
   const book = useMemo<Book | undefined>(() => fromSearch
     ? {
@@ -70,7 +90,11 @@ export default function BookPage() {
     try { localStorage.setItem(REGION_KEY, code) } catch { /* 저장 못 해도 이번 화면은 동작 */ }
     updateParams({ region: code })
   }
-  const [here, setHere] = useState<Coords | null>(null)
+  const [here, setHereState] = useState<Coords | null>(savedHere)
+  const setHere = (pos: Coords) => { sessionSet(HERE_KEY, JSON.stringify(pos)); setHereState(pos) }
+  const [browseAll, setBrowseAll] = useState(() => sessionGet(BROWSE_KEY) === '1')
+  const chooseBrowseAll = () => { sessionSet(BROWSE_KEY, '1'); setBrowseAll(true) }
+  const [placeText, setPlaceText] = useState('')
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState('')
   // 소장 도서관 거르기: 이름·동네 검색어(입력 후 찾기를 눌렀을 때만 조회)와 "오늘 여는 곳만"
@@ -79,15 +103,37 @@ export default function BookPage() {
   const [filterText, setFilterText] = useState(query)
   const setQuery = (q: string) => updateParams({ q: q || null })
   const setOpenToday = (on: boolean) => updateParams({ open: on ? '1' : null })
-  const openOn = openToday ? todayYmd() : ''
+  const today = todayYmd()
+  const openOn = openToday ? today : ''
   const filtered = !!query || openToday
   const clearFilters = () => { setFilterText(''); updateParams({ q: null, open: null }) }
+  // 위치를 모르면 정보나루 가나다순 앞 3곳(노원·송파가 섞임)이 나와서 쓸모가 없었다 → 어디서 찾을지 먼저 묻는다.
+  // 묻는 동안은 도서관 조회(대출 여부 호출)도 하지 않는다. 공유받은 링크처럼 거르는 조건이 있으면 바로 보여준다.
+  const askPlace = !here && !browseAll && !filtered
+  // 같은 책의 다른 판본(큰글자도서·한정판…). 검색 결과에서 왔으면 받은 묶음, 주소로 바로 왔으면 제목으로 카카오 검색(정보나루 호출 아님)
+  const editionTitle = book?.title.split(':')[0].replace(/\s*\d+권$/, '').trim() ?? ''
+  const editionSearch = useQuery({
+    queryKey: ['editions', editionTitle], // 검색 화면의 ['search', q]와 모양이 달라(더 보기 없음) 키를 따로
+    queryFn: () => searchBooks(editionTitle),
+    enabled: !editionsFromSearch && !!editionTitle,
+    staleTime: 60 * 60 * 1000,
+  })
+  const otherEditions = useMemo(() => {
+    const group = editionsFromSearch ?? groupEditions(editionSearch.data?.items ?? []).find((g) => g.some((b) => b.isbn13 === isbn)) ?? []
+    return group.filter((b) => b.isbn13 !== isbn).slice(0, 4) // 서버도 4개까지만 함께 찾는다
+  }, [editionsFromSearch, editionSearch.data, isbn])
+  // "다른 판본도 함께 찾기"는 판본 수만큼 정보나루 호출이 늘어서 눌렀을 때만. 다른 책으로 가면 풀린다
+  const [editionsFor, setEditionsFor] = useState<string | null>(null)
+  const withEditions = editionsFor === isbn && otherEditions.length > 0
+  const also = withEditions ? otherEditions.map((b) => b.isbn13).join(',') : ''
+
   // 도서관마다 대출 여부를 따로 물어야 해서(정보나루 호출) 가까운 3곳만 먼저, 나머지는 "도서관 더 보기"로 3곳씩
   const libs = useInfiniteQuery({
-    queryKey: ['libraries', isbn, region, here, query, openOn],
-    queryFn: ({ pageParam }) => getLibraries(isbn, region, here, pageParam, { q: query, openOn }),
+    queryKey: ['libraries', isbn, region, here, query, openOn, today, also],
+    queryFn: ({ pageParam }) => getLibraries(isbn, region, here, pageParam, { q: query, openOn, today, also }),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextOffset ?? undefined,
+    enabled: !askPlace,
   })
   const { isFetching, error } = libs
   const data = useMemo(() => {
@@ -100,11 +146,12 @@ export default function BookPage() {
 
   // 위치를 받으면 그 위치의 시·도로 지역도 맞춘다 (경기도에 있는데 "서울"로 찾는 일이 없게).
   // 지역과 위치를 한 번에 바꿔서 도서관 조회도 한 번만 일어난다.
-  const locate = async () => {
+  const locate = (text?: string) => async () => {
     setLocating(true)
     setLocationError('')
     try {
-      const pos = await getRoundedPosition()
+      const pos = text ? await placeAt(text) : await getRoundedPosition()
+      if (!pos) throw new Error(`‘${text}’ 위치를 찾지 못했어요. 동 이름이나 역 이름으로 적어 주세요.`)
       const code = await regionCodeAt(pos.lat, pos.lng)
       if (code) setRegion(code)
       setHere(pos)
@@ -150,7 +197,7 @@ export default function BookPage() {
   const filterLabel = [query && `‘${query}’`, openToday && '오늘 여는 곳'].filter(Boolean).join(' · ')
   // 휴대폰에서는 지도가 목록 위에 있어서, 목록을 내려 보다가 지도로 돌아가려면 한참 올려야 했다.
   // 화면 아래에 떠 있는 버튼으로 지도 ↔ 목록을 오간다 (지도가 보이면 "목록 보기", 안 보이면 "지도 보기")
-  const showMap = !noLibraries && !filteredEmpty
+  const showMap = !askPlace && !noLibraries && !filteredEmpty
   const [mapInView, setMapInView] = useState(true)
   useEffect(() => {
     const el = mapBox.current
@@ -172,7 +219,7 @@ export default function BookPage() {
   })
   const otherRegions = others.data?.items.filter((r) => r.code !== region) ?? []
   // 다른 판본 검색어: 부제와 권 번호를 뗀 제목 ("토지: 박경리 대하소설 1권" → "토지")
-  const searchTitle = book?.title.split(':')[0].replace(/\s*\d+권$/, '').trim()
+  const searchTitle = editionTitle
 
   return (
     <>
@@ -213,7 +260,7 @@ export default function BookPage() {
 
       {data?.mock && <p className="notice">정보나루 키 승인 전이라 목업 데이터를 보여주고 있어요.</p>}
 
-      <div className={noLibraries || filteredEmpty ? 'detail single' : 'detail'}>
+      <div className={showMap ? 'detail' : 'detail single'}>
         <section className="panel" aria-labelledby="libs-title" ref={listBox}>
           <div className="panel-head">
             <h2 id="libs-title">소장 도서관</h2>
@@ -246,16 +293,50 @@ export default function BookPage() {
             </div>
           )}
 
-          {noLibraries ? null : here ? (
-            <p className="locate-row">📍 내 위치({regionName})에서 가까운 순</p>
+          {askPlace ? (
+            <div className="ask-place">
+              <p className="ask-title">어디서 찾을까요?</p>
+              <p className="meta">가까운 도서관부터 대출 여부를 알려 드려요.</p>
+              <button type="button" className="btn-ghost" onClick={locate()} disabled={locating}>
+                {locating && !placeText ? '위치 확인 중…' : '📍 내 위치에서 찾기'}
+              </button>
+              <form className="place-form" onSubmit={(e) => { e.preventDefault(); if (placeText.trim()) locate(placeText.trim())() }}>
+                <input
+                  type="search"
+                  value={placeText}
+                  onChange={(e) => setPlaceText(e.target.value)}
+                  placeholder="동네나 역 이름 (예: 노원역, 도곡동)"
+                  aria-label="동네나 역 이름"
+                  maxLength={30}
+                />
+                <button type="submit" className="btn-ghost" disabled={locating}>{locating && placeText ? '찾는 중…' : '찾기'}</button>
+              </form>
+              <button type="button" className="link-btn" onClick={chooseBrowseAll}>위치 없이 {regionName} 전체 보기</button>
+            </div>
+          ) : noLibraries ? null : here ? (
+            <p className="locate-row">📍 고른 위치({regionName})에서 가까운 순</p>
           ) : (
             <div className="locate-row">
-              <button type="button" className="btn-ghost" onClick={locate} disabled={locating}>
+              <button type="button" className="btn-ghost" onClick={locate()} disabled={locating}>
                 {locating ? '위치 확인 중…' : '📍 내 위치에서 가까운 순으로 보기'}
               </button>
             </div>
           )}
           {locationError && <p className="alert" role="alert">{locationError}</p>}
+          {!askPlace && otherEditions.length > 0 && (
+            <div className="editions-row">
+              {withEditions ? (
+                <>
+                  <span>📚 판본 {otherEditions.length + 1}개를 함께 찾고 있어요</span>
+                  <button type="button" className="link-btn" onClick={() => setEditionsFor(null)}>이 판본만 보기</button>
+                </>
+              ) : (
+                <button type="button" className="link-btn" onClick={() => setEditionsFor(isbn)}>
+                  📚 다른 판본 {otherEditions.length}개도 함께 찾기 <span className="meta">(큰글자도서·한정판 등)</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {data && data.items.length > 0 && (
             <p className="summary">
@@ -328,15 +409,14 @@ export default function BookPage() {
 
         {/* 도서관이 없으면 빈 지도 상자를 보여주지 않는다 (고장 난 것처럼 보여서) */}
         {showMap && (
-          <button type="button" className="view-toggle" onClick={toggleView}>
-            {mapInView ? '☰ 목록 보기' : '🗺️ 지도 보기'}
-          </button>
-        )}
-        {showMap && (
           <div className="map-wrap" ref={mapBox}>
             {places.length > 0
               ? <KakaoMap places={places} selected={selected} onSelect={setSelected} />
               : <div className={isFetching ? 'map skeleton' : 'map'} aria-hidden="true" />}
+            {/* 지도가 보일 때는 지도 아래쪽에 붙인다. 화면 아래에 띄우면 바로 밑 "내 위치" 버튼을 가렸다 */}
+            <button type="button" className={mapInView ? 'view-toggle on-map' : 'view-toggle'} onClick={toggleView}>
+              {mapInView ? '☰ 목록 보기' : '🗺️ 지도 보기'}
+            </button>
           </div>
         )}
       </div>

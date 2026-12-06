@@ -4,7 +4,7 @@ import { findPlaceId } from './_lib/kakao-place.js'
 import type { Hours, HoursRecord, Library } from './_lib/types.js'
 import { homepageKey } from './_lib/names.js'
 import { parseOperatingTime } from './_lib/operating-time.js'
-import { filterLibraries } from './_lib/library-filter.js'
+import { filterLibraries, openFirst } from './_lib/library-filter.js'
 import hoursData from './_data/library-hours.json' with { type: 'json' }
 import sharedData from './_data/shared-homepages.json' with { type: 'json' }
 
@@ -32,7 +32,7 @@ export function fallbackHours(lib: Pick<Library, 'closed' | 'operatingTime'>): H
 const PAGE_SIZE = 3
 const MAX_PAGE_SIZE = 10
 
-// GET /api/libraries?isbn=9788...&region=11[&lat=37.56&lng=126.97][&offset=3][&limit=3][&q=노원][&openOn=20261116]
+// GET /api/libraries?isbn=9788...&region=11[&lat=37.56&lng=126.97][&offset=3][&limit=3][&q=노원][&openOn=20261116][&today=20261116][&also=다른판본ISBN,…]
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
   const isbn = params.get('isbn') ?? ''
@@ -46,11 +46,24 @@ export async function GET(request: Request): Promise<Response> {
   const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(Number(params.get('limit')) || PAGE_SIZE)))
   const q = (params.get('q') ?? '').trim().slice(0, 30)
   const openOn = params.get('openOn') ?? ''
+  const today = params.get('today') ?? ''
+  // "다른 판본도 함께 찾기": 판본마다 소장 조회와 대출 조회가 따로라 정보나루 호출이 판본 수만큼 는다 → 4개까지
+  const also = [...new Set((params.get('also') ?? '').split(','))].filter((i) => /^\d{13}$/.test(i) && i !== isbn).slice(0, 4)
 
   try {
     // 정보나루는 가나다순으로 주기 때문에 전부 받아서 거리순으로 다시 정렬한다.
     // shortcut: 한 지역에 500곳 넘게 소장한 책은 앞 500곳만 본다.
-    const all = toLibraries(await callApi('libSrchByBook', { isbn, region, pageSize: '500' }))
+    const lists = await Promise.all([isbn, ...also].map(async (i) => ({ isbn: i, libs: toLibraries(await callApi('libSrchByBook', { isbn: i, region, pageSize: '500' })) })))
+    // 같은 도서관이 여러 판본을 가졌으면 하나로 합치고, 가진 판본(isbns)을 모아 둔다
+    const byCode = new Map<string, Library & { isbns: string[] }>()
+    for (const { isbn: i, libs } of lists) {
+      for (const lib of libs) {
+        const hit = byCode.get(lib.code)
+        if (hit) hit.isbns.push(i)
+        else byCode.set(lib.code, { ...lib, isbns: [i] })
+      }
+    }
+    const all = [...byCode.values()]
     const sorted = here
       ? all.map((lib) => ({ ...lib, distance: Math.round(meters(here, lib)) })).sort((a, b) => a.distance - b.distance)
       : all
@@ -60,14 +73,20 @@ export async function GET(request: Request): Promise<Response> {
       if (!hoursCache.has(lib.code)) hoursCache.set(lib.code, matchHours(lib, HOURS) ?? fallbackHours(lib))
       return hoursCache.get(lib.code)!
     }
-    const nearest = q || openOn ? filterLibraries(sorted, { q, openOn }, hoursOf) : sorted
+    const matched = q || openOn ? filterLibraries(sorted, { q, openOn }, hoursOf) : sorted
+    const nearest = openFirst(matched, today, hoursOf) // 오늘 여는 곳 먼저 (운영시간은 우리 데이터라 호출이 늘지 않는다)
     const items = await Promise.all(
-      nearest.slice(offset, offset + limit).map(async (lib) => {
-        const [exist, placeId] = await Promise.all([callApiTimed('bookExist', { libCode: lib.code, isbn13: isbn }), findPlaceId(lib)])
+      nearest.slice(offset, offset + limit).map(async ({ isbns, ...lib }) => {
+        const [exists, placeId] = await Promise.all([
+          Promise.all(isbns.map((i) => callApiTimed('bookExist', { libCode: lib.code, isbn13: i }))),
+          findPlaceId(lib),
+        ])
+        const found = exists.map((e) => toAvailability(e.raw))
         return {
           ...lib,
-          ...toAvailability(exist.raw),
-          checkedAt: exist.at, // 대출 여부를 정보나루에서 확인한 시각 (캐시 때문에 최대 1시간 전일 수 있다)
+          hasBook: found.some((a) => a.hasBook),
+          loanAvailable: found.some((a) => a.loanAvailable), // 가진 판본 중 하나라도 빌릴 수 있으면
+          checkedAt: Math.min(...exists.map((e) => e.at)), // 대출 여부를 정보나루에서 확인한 시각 (캐시 때문에 최대 1시간 전일 수 있다)
           placeId,
           homepageShared: !!lib.homepage && SHARED_HOMEPAGES.has(homepageKey(lib.homepage)),
           hours: hoursOf(lib),

@@ -4,6 +4,7 @@ import type { Suggestion } from '../suggest'
 import popularTop from '../popular-top.json'
 import { Link, useSearchParams } from 'react-router-dom'
 import { searchBooks } from '../api'
+import { groupEditions } from '../editions'
 import BookInfo from '../components/BookInfo'
 import Cover from '../components/Cover'
 import SearchBox from '../components/SearchBox'
@@ -31,7 +32,8 @@ export default function SearchPage() {
     if (!pages) return undefined
     const seen = new Set<string>()
     const items = pages.flatMap((p) => p.items).filter((b) => !seen.has(b.isbn13) && seen.add(b.isbn13))
-    return { mock: pages[0].mock, items }
+    // 같은 책의 판본(벚꽃 에디션·큰글자도서…)은 한 카드로 묶는다. 카드는 첫 판본, 상세에서 다른 판본도 함께 찾을 수 있다
+    return { mock: pages[0].mock, items, groups: groupEditions(items) }
   }, [search.data])
 
   const form = <SearchBox initial={q} onSearch={(value) => setParams({ q: value })} autoFocus={!q} />
@@ -88,7 +90,7 @@ export default function SearchPage() {
         {form}
         <div className="results-head">
           <h2>‘{q}’ 검색 결과</h2>
-          {data && <span>{data.items.length}권</span>}
+          {data && <span>{data.groups.length}권</span>}
         </div>
       </div>
       {data?.mock && <p className="notice">정보나루 키 승인 전이라 목업 데이터를 보여주고 있어요.</p>}
@@ -102,13 +104,14 @@ export default function SearchPage() {
       {data && data.items.length === 0 && <p className="empty">검색 결과가 없어요. 다른 검색어로 찾아보세요.</p>}
 
       <ul className="books">
-        {data?.items.map((book) => (
+        {data?.groups.map(([book, ...others]) => (
           <li key={book.isbn13}>
-            <Link className="book-card" to={`/book/${book.isbn13}`} state={{ book }}>
+            <Link className="book-card" to={`/book/${book.isbn13}`} state={{ book, editions: [book, ...others] }}>
               <Cover src={book.image} title={book.title} />
               <div>
                 <strong>{book.title}</strong>
                 <BookInfo book={book} />
+                {others.length > 0 && <span className="edition-count">다른 판본 {others.length}개</span>}
               </div>
             </Link>
           </li>

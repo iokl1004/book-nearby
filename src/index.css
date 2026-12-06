@@ -175,6 +175,21 @@ select { padding: 8px 32px 8px 12px; border: 1px solid var(--line); border-radiu
 .lib-filter .btn-ghost { flex: none; padding: 8px 14px; font-size: 0.85rem; }
 .open-only { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--ink); cursor: pointer; white-space: nowrap; }
 .open-only input { width: 16px; height: 16px; accent-color: var(--accent); }
+/* 위치를 아직 안 골랐을 때: 어디서 찾을지 먼저 묻는다 */
+.ask-place { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px 4px 6px; border-top: 1px solid var(--line); }
+.ask-place .meta { margin: -6px 0 2px; }
+.ask-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.place-form { display: flex; gap: 6px; width: 100%; }
+.place-form input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.9rem; }
+.place-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.place-form .btn-ghost { flex: none; }
+.link-btn { min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-btn:hover { color: var(--ink); }
+/* 다른 판본도 함께 찾기 */
+.editions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: -6px 0 6px; font-size: 0.85rem; font-weight: 600; }
+.editions-row .link-btn { color: var(--accent); font-weight: 700; }
+.editions-row .meta { font-weight: 400; font-size: 0.8rem; }
+.edition-count { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 700; }
 .locate-row { margin: 4px 0 10px; font-size: 0.85rem; color: var(--accent); font-weight: 600; }
 .btn-ghost { min-height: 44px; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: background .15s, transform .15s; }
 .btn-ghost:hover { background: #d3e6db; }
@@ -235,9 +250,12 @@ select { padding: 8px 32px 8px 12px; border: 1px solid var(--line); border-radiu
     background: var(--accent); color: #fff; font: inherit; font-size: 0.9rem; font-weight: 700; box-shadow: 0 6px 20px rgb(29 26 22 / 22%); cursor: pointer;
   }
   .panel { scroll-margin-top: calc(var(--header-h) + 12px); }
+  .view-toggle.on-map { position: absolute; bottom: 12px; }
+  /* 목록 끝("도서관 더 보기")이 떠 있는 버튼에 가리지 않게 */
+  .detail > .panel { padding-bottom: 76px; }
   /* 1fr은 "내용의 최소 너비보다 작아지지 않음"이라 긴 홈페이지 주소 때문에 휴대폰에서 426px로 넘쳤다 → minmax(0, 1fr) */
   .detail, .detail.single { grid-template-columns: minmax(0, 1fr); }
-  .map-wrap { position: static; order: -1; }
+  .map-wrap { position: relative; top: auto; order: -1; }
   .map { height: 280px; }
   .steps { grid-template-columns: 1fr; margin-top: 36px; }
   .logo small { display: none; }

@@ -26,6 +26,7 @@ async function mockApi(page: Page) {
     const json = (body: object) => route.fulfill({ json: body })
     switch (url.pathname) {
       case '/api/search':
+        if (p.get('q') === '판본') return json({ mock: false, items: [{ ...book(10), title: '판본 책' }, { ...book(11), title: '판본 책(큰글자도서)' }, book(12)], next: null })
         return p.get('next')
           ? json({ mock: false, items: [book(3), book(4)], next: null })
           : json({ mock: false, items: [book(1), book(2)], next: 'title:2' })
@@ -52,7 +53,38 @@ async function mockApi(page: Page) {
   })
 }
 
-test.beforeEach(async ({ page }) => mockApi(page))
+test.beforeEach(async ({ page }) => {
+  await mockApi(page)
+  // 대부분의 테스트는 "어디서 찾을까요?" 단계를 건너뛰고 지역 전체 목록부터 본다
+  await page.addInitScript(() => sessionStorage.setItem('book-nearby:browse-all', '1'))
+})
+
+test('위치를 고르기 전에는 어디서 찾을지 먼저 묻고, 대출 조회도 하지 않는다', async ({ page, context }) => {
+  await page.addInitScript(() => sessionStorage.removeItem('book-nearby:browse-all'))
+  let libraryCalls = 0
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/libraries') libraryCalls++ })
+  await page.goto('/book/9780000000001')
+  await expect(page.getByText('어디서 찾을까요?')).toBeVisible()
+  await expect(page.locator('.lib-item')).toHaveCount(0)
+  await expect(page.locator('.map-wrap')).toHaveCount(0)
+  expect(libraryCalls).toBe(0)
+
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 37.5665, longitude: 126.978 })
+  await page.getByRole('button', { name: '📍 내 위치에서 찾기' }).click()
+  await expect(page.locator('.lib-item')).toHaveCount(3)
+  await expect(page.getByText(/고른 위치\(서울\)에서 가까운 순/)).toBeVisible()
+
+  await page.goto('/book/9780000000003') // 다른 책에서는 다시 묻지 않는다
+  await expect(page.locator('.lib-item')).toHaveCount(3)
+})
+
+test('위치 없이 지역 전체를 볼 수도 있다', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.removeItem('book-nearby:browse-all'))
+  await page.goto('/book/9780000000001')
+  await page.getByRole('button', { name: '위치 없이 서울 전체 보기' }).click()
+  await expect(page.locator('.lib-item')).toHaveCount(3)
+})
 
 test('검색 → 결과 더 보기 → 책 → 도서관 더 보기', async ({ page }) => {
   await page.goto('/')
@@ -160,6 +192,10 @@ test('휴대폰에서는 떠 있는 버튼으로 지도 ↔ 목록을 오간다'
   const toggle = page.locator('.view-toggle')
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect(toggle).toHaveText('☰ 목록 보기') // 맨 위에서는 지도가 보인다
+  // 지도 위에 붙어 있어서 바로 밑 "내 위치" 버튼을 가리지 않는다
+  const t = (await toggle.boundingBox())!, loc = (await page.getByRole('button', { name: /내 위치에서 가까운 순/ }).boundingBox())!
+  expect(t.y + t.height <= loc.y || loc.y + loc.height <= t.y).toBe(true)
+  await page.screenshot({ path: 'test-results/mobile-top.png' })
   await toggle.click()
   await expect(toggle).toHaveText('🗺️ 지도 보기')
   await toggle.click()
@@ -176,4 +212,20 @@ test('목록에서 도서관을 누르면 지도에 정보 카드가 뜬다', as
   await expect(page.locator('.map-card')).toContainText('테스트도서관 2')
   await page.locator('.map-card-close').click()
   await expect(page.locator('.map-card')).toHaveCount(0)
+})
+
+test('같은 책의 판본은 한 카드로 묶고, 상세에서 눌렀을 때만 함께 찾는다', async ({ page }) => {
+  const also: (string | null)[] = []
+  page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname === '/api/libraries') also.push(u.searchParams.get('also')) })
+  await page.goto('/?q=판본')
+  await expect(page.locator('.book-card')).toHaveCount(2)
+  await expect(page.locator('.book-card').first()).toContainText('다른 판본 1개')
+  await page.locator('.book-card').first().click()
+  await expect(page.locator('.lib-item')).toHaveCount(3)
+  expect(also.every((a) => a === null)).toBe(true) // 누르기 전에는 이 판본만
+  await page.getByRole('button', { name: /다른 판본 1개도 함께 찾기/ }).click()
+  await expect(page.getByText('판본 2개를 함께 찾고 있어요')).toBeVisible()
+  await expect.poll(() => also.at(-1)).toBe('9780000000011')
+  await page.getByRole('button', { name: '이 판본만 보기' }).click()
+  await expect(page.getByRole('button', { name: /다른 판본 1개도 함께 찾기/ })).toBeVisible()
 })

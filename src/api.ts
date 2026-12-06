@@ -18,8 +18,9 @@ export const searchBooks = (q: string, next?: string) =>
   getJson<ListResponse<Book> & { next: string | null }>(`/api/search?${new URLSearchParams({ q, ...(next && { next }) })}`)
 
 // 가까운 순으로 3곳씩. offset은 "도서관 더 보기"로 다음 묶음을 받을 때 쓴다
-// filter.q: 이름·동네 검색어, filter.openOn: 그날("20261116") 여는 곳만
-export type LibraryFilter = { q?: string; openOn?: string }
+// filter.q: 이름·동네 검색어, filter.openOn: 그날("20261116") 여는 곳만, filter.today: 오늘 휴관인 곳을 뒤로 보낼 기준 날짜
+// filter.also: 함께 찾을 다른 판본 ISBN들 ("978…,978…")
+export type LibraryFilter = { q?: string; openOn?: string; today?: string; also?: string }
 export const getLibraries = (isbn: string, region: string, here: Coords | null, offset = 0, filter: LibraryFilter = {}) =>
   getJson<ListResponse<LibraryWithAvailability> & { matched: number; nextOffset: number | null }>(
     `/api/libraries?${new URLSearchParams({
@@ -28,6 +29,8 @@ export const getLibraries = (isbn: string, region: string, here: Coords | null, 
       ...(offset > 0 && { offset: String(offset) }),
       ...(filter.q && { q: filter.q }),
       ...(filter.openOn && { openOn: filter.openOn }),
+      ...(filter.today && { today: filter.today }),
+      ...(filter.also && { also: filter.also }),
     })}`,
   )
 
