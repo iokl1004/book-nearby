@@ -8,7 +8,7 @@ const book = (n: number) => ({
   contributors: [{ role: '저자', names: ['홍길동'] }], genre: '', publisher: '책있나출판', year: '2024', image: '',
 })
 
-const LONG_HOURS = '평일 09:00~22:00(종합자료실), 09:00~18:00(어린이자료실), 주말 09:00~17:00(종합자료실·어린이자료실 공통), 디지털자료실은 매주 화요일 휴실, 열람실 07:00~23:00'
+const LONG_HOURS = '평일 09:00~22:00(종합자료실), 09:00~18:00(어린이자료실), 주말 09:00~17:00(종합자료실·어린이자료실 공통), 디지털자료실은 매주 화요일 휴실, 열람실 07:00~23:00, 법정공휴일·설날·추석 연휴 휴관, 자료 정리 기간(매월 마지막 주 목요일) 휴관'
 const lib = (n: number, extra: object = {}) => ({
   code: `L${n}`, name: `테스트도서관 ${n}`, address: `서울특별시 중구 세종대로 ${n}`, tel: '02-000-0000',
   lat: 37.56 + n / 1000, lng: 126.97 + n / 1000, homepage: '', closed: '', operatingTime: '',
@@ -34,6 +34,8 @@ async function mockApi(page: Page) {
         return json({ item: book(Number(p.get('isbn')!.slice(-2))) })
       case '/api/libraries': {
         if (p.get('region') !== '11' || p.get('isbn')!.endsWith('02')) return json({ mock: false, total: 0, items: [], nextOffset: null })
+        // 05번 책: 모두 대출 중, 한 곳은 운영시간을 전혀 모름
+        if (p.get('isbn')!.endsWith('05')) return json({ mock: false, total: 2, items: [lib(2, { hours: null, homepage: 'https://lib.example/2' }), lib(4)], nextOffset: null })
         const q = p.get('q'), openOn = p.get('openOn')
         if (q || openOn) {
           // 서버 거르기 흉내: 이름에 검색어가 있는 곳, 오늘 여는 곳만이면 2번 도서관은 휴관으로 친다
@@ -228,4 +230,21 @@ test('같은 책의 판본은 한 카드로 묶고, 상세에서 눌렀을 때�
   await expect.poll(() => also.at(-1)).toBe('9780000000011')
   await page.getByRole('button', { name: '이 판본만 보기' }).click()
   await expect(page.getByRole('button', { name: /다른 판본 1개도 함께 찾기/ })).toBeVisible()
+})
+
+test('운영시간을 모르면 전화부터 권하고, 모두 대출 중이면 예약·책바다를 알려 준다', async ({ page }) => {
+  await page.goto('/book/9780000000005')
+  await expect(page.locator('.lib-item')).toHaveCount(2)
+  const call = page.locator('#lib-L2 .call-btn')
+  await expect(call).toHaveText(/전화로 운영시간 확인/)
+  await expect(call).toHaveAttribute('href', 'tel:020000000')
+  await expect(page.locator('#lib-L4 .call-btn')).toHaveCount(0) // 운영시간을 아는 곳은 평소처럼
+  const wait = page.locator('.wait-card')
+  await expect(wait).toContainText('지금은 모두 대출 중이에요')
+  await expect(wait.getByRole('link', { name: '테스트도서관 2 홈페이지' })).toHaveAttribute('href', 'https://lib.example/2')
+  await expect(wait.getByRole('link', { name: '책바다 신청하기' })).toHaveAttribute('href', 'https://books.nl.go.kr/nill')
+
+  await page.goto('/book/9780000000001') // 빌릴 수 있는 곳이 있으면 안내하지 않는다
+  await expect(page.locator('.lib-item')).toHaveCount(3)
+  await expect(page.locator('.wait-card')).toHaveCount(0)
 })

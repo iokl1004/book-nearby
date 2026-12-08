@@ -11,6 +11,9 @@ import LibraryItem from '../components/LibraryItem'
 import { openStatus, todayYmd } from '../hours'
 import { useFavorites } from '../favorites'
 
+// 국립중앙도서관 국가 상호대차 서비스
+const BOOKBADA = 'https://books.nl.go.kr/nill'
+
 // 마지막에 고른 지역을 기억해 둔다 (경기도 사용자가 매번 "서울"에서 바꾸지 않게)
 const REGION_KEY = 'book-nearby:region'
 const isRegion = (code: string | null): code is string => REGIONS.some(([c]) => c === code)
@@ -218,6 +221,9 @@ export default function BookPage() {
     staleTime: 60 * 60 * 1000,
   })
   const otherRegions = others.data?.items.filter((r) => r.code !== region) ?? []
+  // 보여 준 도서관이 모두 대출 중이면, 기다리거나(예약) 다른 지역 책을 받아 보는(책바다) 길을 알려 준다
+  const allOnLoan = !!data && data.items.length > 0 && !data.items.some((lib) => lib.loanAvailable)
+  const reserveAt = data?.items.find((lib) => lib.homepage)
   // 다른 판본 검색어: 부제와 권 번호를 뗀 제목 ("토지: 박경리 대하소설 1권" → "토지")
   const searchTitle = editionTitle
 
@@ -380,6 +386,8 @@ export default function BookPage() {
               )}
               {others.error && <p className="meta">위에서 지역을 바꾸거나, 같은 제목의 다른 판본을 찾아보세요.</p>}
 
+              <p className="meta">다른 지역 도서관의 책은 <a className="text-link" href={BOOKBADA} target="_blank" rel="noopener noreferrer">책바다</a>로 가까운 도서관에서 받아 볼 수 있어요(유료).</p>
+
               {searchTitle && (
                 <Link className="btn-ghost" to={`/?q=${encodeURIComponent(searchTitle)}`}>
                   ‘{searchTitle}’ 다른 판본 찾기
@@ -404,6 +412,21 @@ export default function BookPage() {
             <button type="button" className="btn-ghost more-btn" onClick={() => libs.fetchNextPage()} disabled={libs.isFetchingNextPage}>
               {libs.isFetchingNextPage ? '불러오는 중…' : `도서관 더 보기 (${Math.min(3, remaining)}곳 / 남은 ${remaining}곳)`}
             </button>
+          )}
+          {allOnLoan && (
+            <div className="wait-card">
+              <p className="ask-title">{libs.hasNextPage ? `보여 드린 ${data.items.length}곳은 모두 대출 중이에요` : '지금은 모두 대출 중이에요'}</p>
+              <ul>
+                <li>
+                  <b>예약하기</b> · 도서관 홈페이지에서 예약해 두면 반납되는 대로 연락이 와요.
+                  {reserveAt && <> <a className="text-link" href={reserveAt.homepage} target="_blank" rel="noopener noreferrer">{reserveAt.name} 홈페이지</a></>}
+                </li>
+                <li>
+                  <b>책바다</b> · 다른 지역 도서관의 책을 가까운 도서관에서 받아 볼 수 있어요(유료, 소속 도서관 회원 필요).
+                  {' '}<a className="text-link" href={BOOKBADA} target="_blank" rel="noopener noreferrer">책바다 신청하기</a>
+                </li>
+              </ul>
+            </div>
           )}
         </section>
 

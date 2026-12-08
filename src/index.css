@@ -156,6 +156,11 @@ select { padding: 8px 32px 8px 12px; border: 1px solid var(--line); border-radiu
 /* 터치 영역은 위아래로 넓히되(padding), 같은 만큼 음수 margin을 줘서 줄 간격은 늘리지 않는다 */
 .lib-tel { padding: 7px 0; margin: -7px 0; color: var(--ink); font-weight: 600; }
 .lib-tel:hover { color: var(--accent); text-decoration: underline; }
+.call-btn { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 44px; margin-top: 6px; padding: 8px 14px; align-self: flex-start; border: 1px solid #c99a3e; border-radius: 999px; background: #fbf1dc; color: #6b4a0f; font-size: 0.875rem; font-weight: 700; transition: background .15s, transform .15s; }
+.call-btn span { white-space: nowrap; }
+.call-btn .call-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.call-btn:hover { background: #f5e4c0; }
+.call-btn:active { transform: scale(.97); }
 .copy-btn { min-height: 34px; margin: -6px 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: border-color .15s, color .15s; }
 .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
 .lib-item .open-state { margin-top: 2px; }
@@ -185,6 +190,11 @@ select { padding: 8px 32px 8px 12px; border: 1px solid var(--line); border-radiu
 .place-form .btn-ghost { flex: none; }
 .link-btn { min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link-btn:hover { color: var(--ink); }
+.text-link { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.text-link:hover { text-decoration-thickness: 2px; }
+.wait-card { margin-top: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.wait-card ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 8px; font-size: 0.875rem; color: var(--muted); }
+.wait-card b { color: var(--ink); }
 /* 다른 판본도 함께 찾기 */
 .editions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: -6px 0 6px; font-size: 0.85rem; font-weight: 600; }
 .editions-row .link-btn { color: var(--accent); font-weight: 700; }

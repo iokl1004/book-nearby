@@ -12,10 +12,15 @@ function OpenState({ lib }: { lib: LibraryWithAvailability }) {
   const box = useRef<HTMLDivElement>(null)
   const [long, setLong] = useState(false)
   const [open, setOpen] = useState(false)
-  // shortcut: 처음 그릴 때만 넘침을 잰다. 창 크기를 바꿔도 다시 재지 않음(필요하면 ResizeObserver)
+  // 글꼴이 늦게 오면 대신 쓴 글꼴로 재서 넘친다고 잘못 볼 수 있어, 글꼴을 받은 뒤 한 번 더 잰다 (펼친 동안은 재지 않는다)
+  // shortcut: 창 크기를 바꿔도 다시 재지 않음(필요하면 ResizeObserver)
   useLayoutEffect(() => {
-    const el = box.current
-    if (el) setLong(el.scrollHeight > el.clientHeight + 1)
+    const measure = () => {
+      const el = box.current
+      if (el?.classList.contains('folded')) setLong(el.scrollHeight > el.clientHeight + 1)
+    }
+    measure()
+    document.fonts?.ready.then(measure)
   }, [hours])
   return (
     <div className="open-wrap">
@@ -25,7 +30,7 @@ function OpenState({ lib }: { lib: LibraryWithAvailability }) {
             ? <b>{status.label}</b>
             : hours?.text
               ? <span className="hours-text">🕘 {hours.text}</span>
-              : <b>{lib.tel ? '운영시간은 전화로 확인해 주세요' : '운영시간은 도서관에 확인해 주세요'}</b>}
+              : <b>{lib.tel ? '운영시간 정보가 없어요' : '운영시간은 도서관에 확인해 주세요'}</b>}
           {hours?.closeDay && <> · 휴관 {hours.closeDay}</>}
         </span>
         {/* 시간은 해석했어도 원문이 따로 있으면(오늘 휴관 등) 함께 보여준다 */}
@@ -58,6 +63,8 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const telHref = (tel: string) => `tel:${tel.replace(/[^\d+]/g, '')}`
+
 // 항목 안의 복사 버튼·전화·홈페이지를 누를 때 도서관 선택(지도 이동)까지 같이 일어나지 않게 한다
 const stop = (e: MouseEvent) => e.stopPropagation()
 
@@ -73,6 +80,8 @@ export default function LibraryItem({ lib, active, onSelect }: Props) {
     setCopyState(ok ? 'done' : 'fail')
     setTimeout(() => setCopyState('idle'), 1500)
   }
+
+  const callFirst = !!lib.tel && openStatus(lib.hours).kind === 'unknown' && !lib.hours?.text
 
   return (
     <li id={`lib-${lib.code}`} className={active ? 'lib-item active' : 'lib-item'} onClick={onSelect}>
@@ -90,12 +99,18 @@ export default function LibraryItem({ lib, active, onSelect }: Props) {
             </button>
           </span>
         )}
-        {lib.tel && (
-          <a className="lib-line lib-tel" href={`tel:${lib.tel.replace(/[^\d+]/g, '')}`} onClick={stop}>
+        {lib.tel && !callFirst && (
+          <a className="lib-line lib-tel" href={telHref(lib.tel)} onClick={stop}>
             ☎ {lib.tel}
           </a>
         )}
         <OpenState lib={lib} />
+        {/* 운영시간을 전혀 모르면 헛걸음하지 않게 전화부터 권한다 */}
+        {callFirst && (
+          <a className="call-btn" href={telHref(lib.tel)} onClick={stop}>
+            <span>☎ 전화로 운영시간 확인</span> <span className="call-num">{lib.tel}</span>
+          </a>
+        )}
         {lib.homepage && (
           <a className="lib-home" href={lib.homepage} target="_blank" rel="noopener noreferrer" onClick={stop}>
             🔗 {lib.homepage.replace(/^https?:\/\//, '').replace(/\/$/, '')}

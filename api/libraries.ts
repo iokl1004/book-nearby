@@ -7,11 +7,18 @@ import { parseOperatingTime } from './_lib/operating-time.js'
 import { filterLibraries, openFirst } from './_lib/library-filter.js'
 import hoursData from './_data/library-hours.json' with { type: 'json' }
 import sharedData from './_data/shared-homepages.json' with { type: 'json' }
+import coordData from './_data/coord-fixes.json' with { type: 'json' }
 
 // 운영시간은 1년 단위 데이터라 미리 받아둔 파일에서 찾는다 (scripts/sync-library-hours.ts)
 const HOURS = hoursData as HoursRecord[]
 // 여러 도서관이 같이 쓰는 구·시 통합 홈페이지 (scripts/sync-shared-homepages.ts)
 const SHARED_HOMEPAGES = new Set(sharedData as string[])
+// 정보나루 좌표가 주소와 1km 넘게 어긋난 도서관의 주소 좌표 (scripts/sync-coord-fixes.ts). 거리순·운영시간 짝 찾기가 틀어지지 않게
+const COORD_FIXES: Record<string, number[]> = coordData
+const fixCoords = (lib: Library): Library => {
+  const fix = COORD_FIXES[lib.code]
+  return fix ? { ...lib, lat: fix[0], lng: fix[1] } : lib
+}
 
 // 표준데이터에 없는 곳(평생학습관, 일부 작은도서관)은 정보나루의 휴관일·운영시간 글자로 대신한다.
 // 운영시간 글자가 깔끔하면 시간으로 해석하고, 애매하면 원문(text)만 넘겨 화면에 그대로 보여준다.
@@ -60,7 +67,7 @@ export async function GET(request: Request): Promise<Response> {
       for (const lib of libs) {
         const hit = byCode.get(lib.code)
         if (hit) hit.isbns.push(i)
-        else byCode.set(lib.code, { ...lib, isbns: [i] })
+        else byCode.set(lib.code, { ...fixCoords(lib), isbns: [i] })
       }
     }
     const all = [...byCode.values()]
