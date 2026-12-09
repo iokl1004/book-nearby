@@ -47,7 +47,7 @@
 | 지도 | 카카오맵 JavaScript SDK, 카카오 로컬 API |
 | 책 검색 | 카카오 책 검색 API (실패 시 도서관 정보나루) |
 | 데이터 | 도서관 정보나루 Open API, 공공데이터포털 전국도서관표준데이터 |
-| 테스트 | Vitest 단위 테스트 186개, Playwright 화면 클릭 테스트(E2E) 8개 |
+| 테스트 | Vitest 단위 테스트 193개, Playwright 화면 클릭 테스트(E2E) 12개 |
 | 자동화 | GitHub Actions — 푸시마다 린트·테스트·빌드·E2E, 매달 공휴일 데이터 자동 갱신 |
 | 방문 통계 | Vercel Web Analytics (쿠키 없음) |
 
